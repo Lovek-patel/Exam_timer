@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Exam Timer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm, quiet, legible from the back row; nothing that raises pulse
+   IDEA: a wall clock in an exam hall, with a discreet invigilator's readout under it
+   PICTURE: the live clock itself, huge, tabular digits
+   COLOUR and TYPE: aluminium / near-black, orange pointer for the progress, red only for warnings; Geist
+   LAYOUT: clock centred, small remaining-time line under it, setup panel below that hides once the exam runs */
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--ink:light-dark(#111214,#eceef0);--mute:light-dark(#62666d,#8d929a);--line:light-dark(#cfd1d5,#2a2c30);--card:light-dark(#f5f6f7,#1c1d20);--acc:#ff4f00;--red:#d4141c;--warn:light-dark(#a3302a,#e8a39b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Geist,system-ui,sans-serif;overflow-x:clip;min-height:100vh;display:flex;flex-direction:column}
+.stage{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:clamp(24px,5vh,64px) max(4vw,16px);text-align:center}
+.title{font-size:clamp(18px,2.6vw,28px);font-weight:500;color:var(--mute);margin:0 0 1vh;min-height:1.4em}
+.clock{font-weight:300;font-variant-numeric:tabular-nums;letter-spacing:-.03em;line-height:1;font-size:clamp(64px,17vw,300px);white-space:nowrap}
+.clock .sec{color:var(--mute)}
+.clock .ap{font-size:.22em;font-weight:500;letter-spacing:0;color:var(--mute);margin-left:.15em;vertical-align:.25em}
+.date{color:var(--mute);font-size:clamp(14px,1.6vw,20px);margin-top:1.2vh}
+.rem{margin-top:clamp(20px,5vh,56px);width:min(520px,100%);display:none}
+.rem.on{display:block}
+.remrow{display:flex;justify-content:space-between;align-items:baseline;gap:12px;color:var(--mute);font-size:clamp(14px,1.5vw,18px);font-variant-numeric:tabular-nums;white-space:nowrap}
+.remrow b{color:var(--ink);font-weight:500;font-size:clamp(18px,2.2vw,26px)}
+.bar{height:4px;background:var(--line);border-radius:2px;margin-top:10px;overflow:hidden}
+.bar i{display:block;height:100%;width:100%;background:var(--acc);transform-origin:left;transition:transform 1s linear}
+.paused{color:var(--acc);font-weight:500}
+.panel{background:var(--card);border-top:1px solid var(--line);padding:24px max(4vw,16px) 28px}
+.panel.hide{display:none}
+.wrap{max-width:1040px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:28px 40px}
+@media(max-width:760px){.wrap{grid-template-columns:minmax(0,1fr)}}
+h2{font-size:14px;font-weight:600;margin:0 0 10px;color:var(--mute)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+input{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px 12px;min-height:44px}
+input[type=number]{width:84px;font-variant-numeric:tabular-nums}
+input#name{width:100%;margin-bottom:14px}
+label.u{color:var(--mute);margin-right:6px}
+button{font:inherit;font-weight:500;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px 16px;min-height:44px;cursor:pointer}
+button:hover{border-color:var(--mute)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+button.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.chip{padding:8px 14px;border-radius:22px}
+button.chip[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}
+.chip .x{margin-left:6px;opacity:.7}
+.ctl{margin-top:16px}
+.note{font-size:13px;color:var(--mute);margin-top:10px}
+.float{position:fixed;right:14px;bottom:14px;display:none;gap:8px}
+.float.on{display:flex}
+.float button{opacity:.35;font-size:14px;min-height:40px;padding:8px 12px}
+.float button:hover,.float button:focus-visible{opacity:1}
+/* warning overlay: no flashing, one slow fade in and out (photosensitivity-safe) */
+.ov{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:color-mix(in srgb,var(--bg) 94%,transparent);color:var(--warn);text-align:center;padding:24px;z-index:9;cursor:pointer;opacity:0;visibility:hidden;transition:opacity 1.2s ease,visibility 0s linear 1.2s}
+.ov.on{opacity:1;visibility:visible;transition:opacity 1.2s ease,visibility 0s}
+.ov h1{margin:0;font-size:clamp(40px,8vw,120px);font-weight:500;line-height:1.05;text-wrap:balance}
+.ov p{margin:2vh 0 0;font-size:clamp(16px,2vw,22px);color:var(--mute)}
+.ov .rule{width:min(240px,40vw);height:3px;border-radius:2px;background:var(--warn);opacity:.6;margin-bottom:3vh}
+@media(prefers-reduced-motion:reduce){.ov,.ov.on{transition:none}.bar i{transition:none}}
+</style>
+</head>
+<body>
+<main class="stage">
+  <p class="title" id="ttl"></p>
+  <div class="clock" id="clk" aria-live="off">--:--<span class="sec">:--</span></div>
+  <div class="date" id="dt"></div>
+  <div class="rem" id="rem">
+    <div class="remrow"><span>Remaining <b id="left">0:00</b></span><span id="ends"></span></div>
+    <div class="bar"><i id="fill"></i></div>
+  </div>
+</main>
+
+<section class="panel" id="panel">
+  <div class="wrap">
+    <div>
+      <h2>Exam</h2>
+      <input id="name" placeholder="Exam title (optional), e.g. BMEN 4330 Midterm" maxlength="80">
+      <div class="row">
+        <input type="number" id="hh" min="0" max="12" value="1" aria-label="Hours"><label class="u" for="hh">hr</label>
+        <input type="number" id="mm" min="0" max="59" value="15" aria-label="Minutes"><label class="u" for="mm">min</label>
+      </div>
+      <div class="row" style="margin-top:10px" id="presets"></div>
+      <div class="row ctl">
+        <button class="pri" id="start">Start exam</button>
+        <button id="pause" disabled>Pause</button>
+        <button id="add5" disabled>+5 min</button>
+        <button id="reset" disabled>Reset</button>
+      </div>
+    </div>
+    <div>
+      <h2>Warnings (minutes remaining)</h2>
+      <div class="row" id="marks"></div>
+      <div class="row" style="margin-top:10px">
+        <input type="number" id="custom" min="1" max="600" placeholder="min" aria-label="Custom warning in minutes">
+        <button id="addm">Add warning</button>
+      </div>
+      <div class="row" style="margin-top:14px">
+        <label class="row" style="gap:8px;cursor:pointer"><input type="checkbox" id="snd" style="min-height:auto;width:20px;height:20px" checked> Soft chime with warnings</label>
+      </div>
+      <div class="row ctl">
+        <button id="fs">Full screen</button>
+        <button id="hidep">Hide this panel</button>
+      </div>
+      <p class="note">Keys: <b>H</b> show/hide panel · <b>F</b> full screen · <b>Space</b> pause. Warning screens clear on their own (or click to clear early).</p>
+    </div>
+  </div>
+</section>
+
+<div class="float" id="float"><button id="showp">Show controls</button></div>
+
+<div class="ov" id="ov" role="status"><div class="rule"></div><h1 id="ovt"></h1><p id="ovs"></p></div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const store={get(k,d){try{const v=localStorage.getItem('examtimer.'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('examtimer.'+k,JSON.stringify(v))}catch(e){}}};
+
+let marks=store.get('marks',[{m:30,on:false},{m:15,on:true},{m:10,on:false},{m:5,on:true},{m:1,on:false}]);
+let st={running:false,paused:false,end:0,left:0,total:0,fired:new Set(),done:false};
+let audio=null,ovTimer=null;
+
+$('name').value=store.get('name','');
+$('hh').value=store.get('hh',1);$('mm').value=store.get('mm',15);
+$('snd').checked=store.get('snd',true);
+
+const presets=[50,75,90,120,180];
+$('presets').innerHTML=presets.map(p=>`<button class="chip" data-p="${p}">${p>=60&&p%60===0?p/60+' hr':p+' min'}</button>`).join('');
+$('presets').addEventListener('click',e=>{const b=e.target.closest('[data-p]');if(!b)return;const p=+b.dataset.p;$('hh').value=Math.floor(p/60);$('mm').value=p%60;save()});
+
+function drawMarks(){
+  marks.sort((a,b)=>b.m-a.m);
+  $('marks').innerHTML=marks.map((k,i)=>`<button class="chip" data-i="${i}" aria-pressed="${k.on}">${k.m} min${k.custom?'<span class="x" data-del="'+i+'" aria-label="Remove">×</span>':''}</button>`).join('');
+  store.set('marks',marks);
+}
+$('marks').addEventListener('click',e=>{
+  const d=e.target.closest('[data-del]');if(d){marks.splice(+d.dataset.del,1);drawMarks();return}
+  const b=e.target.closest('[data-i]');if(!b)return;const k=marks[+b.dataset.i];k.on=!k.on;
+  if(st.running&&k.on&&st.left<=k.m*60000)st.fired.add(k.m);drawMarks();
+});
+$('addm').addEventListener('click',()=>{const v=Math.round(+$('custom').value);if(!(v>0))return;
+  const ex=marks.find(k=>k.m===v);if(ex)ex.on=true;else marks.push({m:v,on:true,custom:true});
+  if(st.running&&st.left<=v*60000)st.fired.add(v);$('custom').value='';drawMarks()});
+drawMarks();
+
+function save(){store.set('name',$('name').value);store.set('hh',+$('hh').value||0);store.set('mm',+$('mm').value||0);store.set('snd',$('snd').checked)}
+['name','hh','mm','snd'].forEach(id=>$(id).addEventListener('change',save));
+
+const pad=n=>String(n).padStart(2,'0');
+function fmt(ms){const s=Math.max(0,Math.ceil(ms/1000)),h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;return h?`${h}:${pad(m)}:${pad(x)}`:`${m}:${pad(x)}`}
+function fmtClock(d){let h=d.getHours();const ap=h<12?'AM':'PM';h=h%12||12;return `${h}:${pad(d.getMinutes())}<span class="sec">:${pad(d.getSeconds())}</span><span class="ap">${ap}</span>`}
+const endStr=t=>new Date(t).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});
+
+function chime(n){
+  if(!$('snd').checked)return;
+  try{audio=audio||new (window.AudioContext||window.webkitAudioContext)();const t0=audio.currentTime;
+    for(let i=0;i<n;i++){const o=audio.createOscillator(),g=audio.createGain();o.type='sine';o.frequency.value=523;
+      g.gain.setValueAtTime(0,t0+i*.45);g.gain.linearRampToValueAtTime(.08,t0+i*.45+.03);g.gain.exponentialRampToValueAtTime(.0001,t0+i*.45+.4);
+      o.connect(g).connect(audio.destination);o.start(t0+i*.45);o.stop(t0+i*.45+.42)}}catch(e){}
+}
+function warn(text,sub,stay,ms=6000){
+  const ov=$('ov');$('ovt').textContent=text;$('ovs').textContent=sub;
+  ov.classList.add('on');
+  clearTimeout(ovTimer);if(!stay)ovTimer=setTimeout(()=>ov.classList.remove('on'),ms);
+}
+$('ov').addEventListener('click',()=>{$('ov').classList.remove('on');clearTimeout(ovTimer)});
+
+function tick(){
+  const now=new Date();
+  $('clk').innerHTML=fmtClock(now);
+  $('dt').textContent=now.toLocaleDateString([], {weekday:'long',month:'long',day:'numeric'});
+  if(!st.running)return;
+  if(!st.paused)st.left=st.end-Date.now();
+  $('left').textContent=fmt(st.left);
+  $('left').className=st.paused?'paused':'';
+  $('ends').textContent=st.paused?'Paused':'Ends at '+endStr(st.end);
+  $('fill').style.transform=`scaleX(${Math.max(0,st.left/st.total)})`;
+  if(st.paused)return;
+  for(const k of marks){if(k.on&&!st.fired.has(k.m)&&st.left<=k.m*60000&&st.left>0){
+    st.fired.add(k.m);warn(k.m===1?'1 minute remaining':(k.m>=60&&k.m%60===0?(k.m/60)+(k.m===60?' hour':' hours'):k.m+' minutes')+(k.m===1?'':' remaining'),'Ends at '+endStr(st.end));chime(1)}}
+  if(st.left<=0&&!st.done){st.done=true;st.left=0;$('left').textContent='0:00';$('ends').textContent='Time is up';
+    warn('Time is up','Please put your pens down',false,10000);chime(2);$('pause').disabled=true;$('add5').disabled=true}
+}
+
+$('start').addEventListener('click',()=>{
+  save();const mins=(+$('hh').value||0)*60+(+$('mm').value||0);if(mins<=0){$('mm').focus();return}
+  try{audio=audio||new (window.AudioContext||window.webkitAudioContext)();audio.resume()}catch(e){}
+  st={running:true,paused:false,total:mins*60000,end:Date.now()+mins*60000,left:mins*60000,fired:new Set(),done:false};
+  marks.forEach(k=>{if(k.m*60000>=st.total)st.fired.add(k.m)});
+  $('ttl').textContent=$('name').value.trim();$('rem').classList.add('on');
+  $('start').textContent='Restart';$('pause').disabled=false;$('add5').disabled=false;$('reset').disabled=false;$('pause').textContent='Pause';
+  setPanel(false);tick();
+});
+function togglePause(){if(!st.running||st.done)return;
+  if(st.paused){st.end=Date.now()+st.left;st.paused=false;$('pause').textContent='Pause'}
+  else{st.left=st.end-Date.now();st.paused=true;$('pause').textContent='Resume'}tick()}
+$('pause').addEventListener('click',togglePause);
+$('add5').addEventListener('click',()=>{if(!st.running)return;const add=300000;
+  if(st.paused)st.left+=add;else st.end+=add;st.total+=add;
+  for(const m of [...st.fired]){if((st.paused?st.left:st.end-Date.now())>m*60000)st.fired.delete(m)}tick()});
+$('reset').addEventListener('click',()=>{st={running:false,paused:false,end:0,left:0,total:0,fired:new Set(),done:false};
+  $('rem').classList.remove('on');$('ttl').textContent='';$('start').textContent='Start exam';
+  ['pause','add5','reset'].forEach(i=>$(i).disabled=true);$('ov').classList.remove('on')});
+
+function setPanel(show){$('panel').classList.toggle('hide',!show);$('float').classList.toggle('on',!show)}
+$('hidep').addEventListener('click',()=>setPanel(false));
+$('showp').addEventListener('click',()=>setPanel(true));
+function fullscreen(){try{if(document.fullscreenElement)document.exitFullscreen();else document.documentElement.requestFullscreen().catch(()=>{})}catch(e){}}
+$('fs').addEventListener('click',fullscreen);
+document.addEventListener('keydown',e=>{
+  if(e.target.matches('input'))return;
+  if(e.key==='h'||e.key==='H')setPanel($('panel').classList.contains('hide'));
+  else if(e.key==='f'||e.key==='F')fullscreen();
+  else if(e.key===' '){e.preventDefault();togglePause()}
+  else if(e.key==='Escape')$('ov').classList.remove('on');
+});
+
+tick();setInterval(tick,250);
+}
+</script>
+</body>
+</html>
